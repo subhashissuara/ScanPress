@@ -15,6 +15,7 @@ export interface LoadedPdf {
   firstPageWidthPt: number;
   firstPageHeightPt: number;
   paperLabel: string;
+  sourceFormat: 'pdf' | 'word';
 }
 
 export interface PagePreviewResult {
@@ -58,7 +59,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function getScannedFilename(originalName: string): string {
-  const base = originalName.replace(/\.pdf$/i, '').trim() || 'document';
+  const base = originalName.replace(/\.(pdf|docx)$/i, '').trim() || 'document';
   return `${base}_scanned.pdf`;
 }
 
@@ -90,7 +91,8 @@ export function describePaperSize(widthPt: number, heightPt: number): string {
 
 export async function loadPdfFromBytes(
   bytes: Uint8Array,
-  fileName: string
+  fileName: string,
+  options?: { sourceFormat?: 'pdf' | 'word'; originalBytes?: number }
 ): Promise<LoadedPdf> {
   // Pass a copy because pdf.js may transfer the buffer to its worker
   const copy = new Uint8Array(bytes.byteLength);
@@ -108,11 +110,12 @@ export async function loadPdfFromBytes(
     doc,
     dispose: () => loadingTask.destroy(),
     fileName,
-    originalBytes: bytes.byteLength,
+    originalBytes: options?.originalBytes ?? bytes.byteLength,
     pageCount: doc.numPages,
     firstPageWidthPt: viewport.width,
     firstPageHeightPt: viewport.height,
     paperLabel,
+    sourceFormat: options?.sourceFormat ?? 'pdf',
   };
 }
 

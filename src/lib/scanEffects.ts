@@ -2,8 +2,8 @@
  * Authentic printed-and-scanned rasterization processor.
  *
  * Transforms a clean digital PDF page canvas into an image that looks genuinely
- * printed on 80gsm office paper and scanned through an office flatbed/ADF scanner,
- * while preserving full customer-ready readability at all DPI settings.
+ * printed on neutral bright white office paper and scanned through a calibrated
+ * flatbed/ADF scanner, with zero yellow cast and full customer-ready readability.
  */
 
 function createSeededRandom(seed: number): () => number {
@@ -39,11 +39,11 @@ export function applyPrintedScanEffect(
 
   const rand = createSeededRandom(pageNumber * 7919 + 104729);
 
-  // 1. Subtle scanner lid backing (very pale cool gray behind the sheet edges)
-  ctx.fillStyle = '#E6E7EA';
+  // 1. Subtle neutral scanner lid backing behind the sheet edges
+  ctx.fillStyle = '#E8EAED';
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Deterministic natural feeder micro-skew (-0.52° to +0.52°) & tiny offset
+  // 2. Deterministic natural feeder micro-skew (-0.50° to +0.50°) & tiny offset
   const direction = pageNumber % 2 === 1 ? 1 : -1;
   const skewDegrees = direction * (0.22 + rand() * 0.28);
   const skewRadians = (skewDegrees * Math.PI) / 180;
@@ -58,13 +58,13 @@ export function applyPrintedScanEffect(
 
   // Subtle sheet shadow against the scanner backing glass
   const shadowSize = Math.max(2, Math.round((dpi / 150) * 4));
-  ctx.shadowColor = 'rgba(20, 24, 32, 0.16)';
+  ctx.shadowColor = 'rgba(20, 24, 32, 0.14)';
   ctx.shadowBlur = shadowSize;
   ctx.shadowOffsetX = Math.max(1, Math.round(shadowSize * 0.3));
   ctx.shadowOffsetY = Math.max(1, Math.round(shadowSize * 0.35));
 
-  // Slightly warm matte office paper base (#F8F7F4)
-  ctx.fillStyle = '#F8F7F4';
+  // Crisp neutral bright white office paper base (no warm/yellow cast)
+  ctx.fillStyle = '#FCFCFD';
   ctx.fillRect(-width / 2, -height / 2, width, height);
 
   // Reset shadow before drawing printed ink
@@ -74,15 +74,14 @@ export function applyPrintedScanEffect(
   ctx.shadowOffsetY = 0;
 
   // 3. Draw the digital page with subtle fused-toner softness & multiply blend onto paper
-  // Very subtle blur mimics laser toner spread on paper fibers without harming readability
   const tonerBlurPx = Math.max(0.18, Math.min(0.45, (dpi / 150) * 0.26));
-  ctx.filter = `blur(${tonerBlurPx.toFixed(2)}px) contrast(1.04) saturate(0.88)`;
+  ctx.filter = `blur(${tonerBlurPx.toFixed(2)}px) contrast(1.04) saturate(0.92)`;
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(sourceCanvas, -width / 2, -height / 2, width, height);
   ctx.filter = 'none';
   ctx.globalCompositeOperation = 'source-over';
 
-  // 4. Subtle scanner bar illumination falloff (slightly brighter center, softly shaded outer margins)
+  // 4. Strictly neutral achromatic scanner bar illumination falloff
   const lampGrad = ctx.createRadialGradient(
     -width * 0.06,
     -height * 0.04,
@@ -91,43 +90,40 @@ export function applyPrintedScanEffect(
     0,
     Math.max(width, height) * 0.78
   );
-  lampGrad.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
-  lampGrad.addColorStop(0.72, 'rgba(235, 232, 224, 0.025)');
-  lampGrad.addColorStop(1, 'rgba(180, 176, 168, 0.095)');
+  lampGrad.addColorStop(0, 'rgba(255, 255, 255, 0.015)');
+  lampGrad.addColorStop(0.75, 'rgba(226, 228, 232, 0.018)');
+  lampGrad.addColorStop(1, 'rgba(176, 180, 186, 0.075)');
   ctx.fillStyle = lampGrad;
   ctx.fillRect(-width / 2, -height / 2, width, height);
 
-  // Faint left-edge binding/feeder shading typical of scanned pages
+  // Faint neutral left-edge feeder shading typical of scanned pages
   const edgeShade = ctx.createLinearGradient(-width / 2, 0, -width / 2 + width * 0.045, 0);
-  edgeShade.addColorStop(0, 'rgba(60, 64, 72, 0.055)');
-  edgeShade.addColorStop(1, 'rgba(60, 64, 72, 0)');
+  edgeShade.addColorStop(0, 'rgba(58, 62, 70, 0.05)');
+  edgeShade.addColorStop(1, 'rgba(58, 62, 70, 0)');
   ctx.fillStyle = edgeShade;
   ctx.fillRect(-width / 2, -height / 2, width * 0.045, height);
 
   ctx.restore();
 
-  // 5. Pixel-level optical scanner sensor pass:
-  //    - Lift pure digital black (#000) to natural charcoal laser toner (~24-28)
-  //    - Clamp pure digital white (#FFF) slightly to paper reflectance (~248)
-  //    - Add very fine, natural paper-fiber & CCD sensor grain
+  // 5. Pixel-level neutral optical scanner sensor pass:
+  //    - Lift pure digital black (#000) to natural charcoal laser toner (~24)
+  //    - Keep paper highlights crisp neutral white (~252) with zero color cast
+  //    - Apply identical zero-mean monochrome grain across R, G, B channels
   const imageData = ctx.getImageData(0, 0, width, height);
   const data = imageData.data;
 
-  // Fast inline xorshift32 PRNG for high-speed per-pixel grain
+  // Fast inline xorshift32 PRNG for high-speed per-pixel neutral grain
   let rng = ((pageNumber * 2654435761) ^ 0x9e3779b9) >>> 0;
   if (rng === 0) rng = 123456789;
 
-  // Precomputed tonal lookup table for speed (0..255 -> 0..255)
-  // Gently lifts deep blacks to realistic toner charcoal and compresses highlights slightly
   const lut = new Uint8Array(256);
   for (let i = 0; i < 256; i++) {
     const normalized = i / 255;
-    // Slight S-curve + black floor at 24 + paper ceiling at 249
     const contrasted =
       normalized < 0.5
         ? 0.5 * Math.pow(2 * normalized, 1.07)
         : 1 - 0.5 * Math.pow(2 * (1 - normalized), 1.04);
-    const mapped = Math.round(24 + contrasted * 225);
+    const mapped = Math.round(24 + contrasted * 228);
     lut[i] = mapped < 0 ? 0 : mapped > 255 ? 255 : mapped;
   }
 
@@ -137,12 +133,11 @@ export function applyPrintedScanEffect(
     rng ^= rng >>> 17;
     rng ^= rng << 5;
 
-    // Fine zero-mean monochrome grain in range [-5, +5]
-    const grain = ((rng & 15) - 7) * 0.72;
-    // Very faint warm-paper tint offset (+1 R, +0.5 G, -1.5 B)
-    const r = lut[data[i]] + grain + 1;
-    const g = lut[data[i + 1]] + grain + 0.3;
-    const b = lut[data[i + 2]] + grain - 1.5;
+    // Pure neutral monochrome grain (no yellow/warm channel skew)
+    const grain = ((rng & 15) - 7.5) * 0.68;
+    const r = lut[data[i]] + grain;
+    const g = lut[data[i + 1]] + grain;
+    const b = lut[data[i + 2]] + grain;
 
     data[i] = r < 0 ? 0 : r > 255 ? 255 : r;
     data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;

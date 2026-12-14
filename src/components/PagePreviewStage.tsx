@@ -17,6 +17,7 @@ interface PagePreviewStageProps {
   loadedPdf: LoadedPdf | null;
   preview: PagePreviewResult | null;
   isLoadingFile: boolean;
+  loadingStatus?: string | null;
   isRenderingPreview: boolean;
   errorMessage: string | null;
   currentPage: number;
@@ -38,6 +39,7 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
   loadedPdf,
   preview,
   isLoadingFile,
+  loadingStatus,
   isRenderingPreview,
   errorMessage,
   currentPage,
@@ -108,13 +110,14 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
 
           <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-50 text-balance">
             {isLoadingFile
-              ? 'Reading PDF files...'
-              : 'Drop one or more digital PDFs to flatten and scan'}
+              ? loadingStatus || 'Reading files...'
+              : 'Drop PDF or Word (.docx) files to flatten and scan'}
           </h1>
 
-          <p className="mt-3 mx-auto max-w-md text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">
-            Every page is rasterized into a printed-and-scanned image and rebuilt into a compact,
-            non-copyable PDF directly on your machine.
+          <p className="mt-3 mx-auto max-w-lg text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">
+            A web application that converts one or multiple digital PDFs into flattened,
+            non-copyable PDFs with a realistic printed-and-scanned appearance—entirely locally in
+            the browser.
           </p>
 
           {errorMessage && (
@@ -134,7 +137,7 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
               className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg bg-blue-700 dark:bg-blue-600 text-white text-sm font-medium hover:bg-blue-800 dark:hover:bg-blue-500 active:scale-[0.99] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileUp className="h-4 w-4" />
-              Choose PDF Files
+              Choose PDF or Word Files
             </button>
 
             <button
@@ -149,7 +152,7 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
           </div>
 
           <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-            <span>Processed locally in your browser</span>
+            <span>Supports PDF and Word (.docx)</span>
             <span aria-hidden="true">·</span>
             <span>Text layers removed</span>
             <span aria-hidden="true">·</span>
@@ -162,7 +165,7 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
 
   const pageWidthStyle =
     zoomMode === 'fit'
-      ? 'max-h-[calc(100vh-210px)] w-auto max-w-full'
+      ? 'max-h-[calc(100vh-244px)] w-auto max-w-full'
       : zoomMode === '100'
         ? 'w-[720px] max-w-none h-auto'
         : 'w-[1000px] max-w-none h-auto';
@@ -209,6 +212,12 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
 
         {/* Quiet Unboxed Document Metadata */}
         <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          {loadedPdf.sourceFormat === 'word' && (
+            <>
+              <span>Word → PDF</span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
           <span>{loadedPdf.paperLabel}</span>
           <span aria-hidden="true">·</span>
           <span>
@@ -261,6 +270,16 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
 
       {/* Document Lightboard Canvas */}
       <div className="relative flex-1 overflow-auto flex items-center justify-center p-6 sm:p-8">
+        {isLoadingFile && loadingStatus && (
+          <div
+            role="status"
+            className="absolute top-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-sm"
+          >
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" />
+            {loadingStatus}
+          </div>
+        )}
+
         {errorMessage && (
           <div
             role="alert"

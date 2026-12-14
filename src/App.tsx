@@ -19,6 +19,12 @@ import {
   triggerPdfDownload,
 } from './lib/pdfPipeline';
 import { generateSampleInvoicePdf } from './lib/samplePdf';
+import {
+  convertWordDocxToPdf,
+  isLegacyWordDocFile,
+  isPdfFile,
+  isWordDocxFile,
+} from './lib/wordToPdf';
 
 function createItemId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -45,6 +51,7 @@ export default function App() {
 
   const [preview, setPreview] = useState<PagePreviewResult | null>(null);
   const [isLoadingFile, setIsLoadingFile] = useState<boolean>(false);
+  const [loadingStatus, setLoadingStatus] = useState<string | null>(null);
   const [isRenderingPreview, setIsRenderingPreview] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -109,30 +116,51 @@ export default function App() {
       const files = Array.from(fileList);
       if (files.length === 0) return;
 
-      const pdfFiles = files.filter(
-        (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-      );
-      const skippedNonPdf = files.length - pdfFiles.length;
+      const supportedFiles = files.filter((f) => isPdfFile(f) || isWordDocxFile(f));
+      const legacyDocCount = files.filter((f) => isLegacyWordDocFile(f)).length;
+      const skippedOther = files.length - supportedFiles.length - legacyDocCount;
 
-      if (pdfFiles.length === 0) {
-        setErrorMessage('Please select valid PDF files (.pdf).');
+      if (supportedFiles.length === 0) {
+        if (legacyDocCount > 0) {
+          setErrorMessage(
+            'Legacy .doc files are not supported directly. Please save as .docx in Word and upload again.'
+          );
+        } else {
+          setErrorMessage('Please select valid PDF (.pdf) or Word (.docx) files.');
+        }
         return;
       }
 
       setErrorMessage(null);
       setIsLoadingFile(true);
+      setLoadingStatus('Reading files...');
 
       const loadedItems: QueuedPdfItem[] = [];
       const failedNames: string[] = [];
 
-      for (const file of pdfFiles) {
+      for (const file of supportedFiles) {
         try {
-          const pdf = await loadPdfFromFile(file);
-          loadedItems.push({
-            id: createItemId(),
-            pdf,
-            status: 'ready',
-          });
+          if (isWordDocxFile(file)) {
+            setLoadingStatus(`Converting ${file.name} to PDF...`);
+            const wordPdf = await convertWordDocxToPdf(file);
+            const pdf = await loadPdfFromBytes(wordPdf.pdfBytes, wordPdf.pdfFileName, {
+              sourceFormat: 'word',
+              originalBytes: wordPdf.originalBytes,
+            });
+            loadedItems.push({
+              id: createItemId(),
+              pdf,
+              status: 'ready',
+            });
+          } else {
+            setLoadingStatus(`Reading ${file.name}...`);
+            const pdf = await loadPdfFromFile(file);
+            loadedItems.push({
+              id: createItemId(),
+              pdf,
+              status: 'ready',
+            });
+          }
         } catch {
           failedNames.push(file.name);
         }
@@ -145,9 +173,14 @@ export default function App() {
       }
 
       const notices: string[] = [];
-      if (skippedNonPdf > 0) {
+      if (legacyDocCount > 0) {
         notices.push(
-          `Skipped ${skippedNonPdf} non-PDF ${skippedNonPdf === 1 ? 'file' : 'files'}.`
+          `Skipped ${legacyDocCount} legacy .doc ${legacyDocCount === 1 ? 'file' : 'files'} (please save as .docx).`
+        );
+      }
+      if (skippedOther > 0) {
+        notices.push(
+          `Skipped ${skippedOther} unsupported ${skippedOther === 1 ? 'file' : 'files'}.`
         );
       }
       if (failedNames.length > 0) {
@@ -160,6 +193,7 @@ export default function App() {
       }
 
       setIsLoadingFile(false);
+      setLoadingStatus(null);
     },
     [isConverting]
   );
@@ -551,11 +585,11 @@ export default function App() {
       onDrop={handleDrop}
       className="min-h-screen lg:h-screen flex flex-col bg-[#F5F7FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-x-hidden"
     >
-      {/* Hidden multi-file PDF picker */}
+      {/* Hidden multi-file PDF & Word (.docx) picker */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/pdf,.pdf"
+        accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
         multiple
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
@@ -665,12 +699,12 @@ export default function App() {
 
           <button
             type="button"
-            disabled={isConverting}
+            disabled={isConverting || isLoadingFile}
             onClick={triggerFilePicker}
             className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-medium hover:bg-slate-800 dark:hover:bg-white active:scale-[0.99] transition-all duration-150 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            {queue.length > 0 ? 'Add PDFs' : 'Open PDFs'}
+            {queue.length > 0 ? 'Add Files' : 'Open Files'}
           </button>
         </div>
       </header>
@@ -695,6 +729,7 @@ export default function App() {
           loadedPdf={activePdf}
           preview={preview}
           isLoadingFile={isLoadingFile}
+          loadingStatus={loadingStatus}
           isRenderingPreview={isRenderingPreview}
           errorMessage={errorMessage}
           currentPage={currentPage}
@@ -736,10 +771,10 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-slate-900/25 dark:bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-6 pointer-events-none">
           <div className="rounded-xl bg-white dark:bg-slate-900 border-2 border-dashed border-blue-600 dark:border-blue-400 px-10 py-8 shadow-xl text-center">
             <p className="text-base font-semibold text-slate-900 dark:text-slate-50">
-              Drop PDFs to add to queue
+              Drop PDF or Word files to add to queue
             </p>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              All queued documents convert together using your DPI and quality settings
+              Word (.docx) files are converted to PDF automatically before scanning
             </p>
           </div>
         </div>

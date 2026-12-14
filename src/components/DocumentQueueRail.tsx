@@ -73,7 +73,7 @@ export const DocumentQueueRail: React.FC<DocumentQueueRailProps> = ({
           className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
         >
           <Plus className="h-3.5 w-3.5" />
-          Add PDFs
+          Add Files
         </button>
       </div>
 
@@ -127,6 +127,7 @@ export const DocumentQueueRail: React.FC<DocumentQueueRailProps> = ({
                   </div>
 
                   <p className="mt-1 pl-[22px] text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {item.pdf.sourceFormat === 'word' ? 'Word → PDF · ' : ''}
                     {item.pdf.pageCount} {item.pdf.pageCount === 1 ? 'page' : 'pages'} ·{' '}
                     {formatBytes(item.pdf.originalBytes)}
                   </p>
