@@ -726,6 +726,11 @@ export default function App() {
         />
       </main>
 
+      {/* Quiet Footer */}
+      <footer className="px-5 py-2 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+        © {new Date().getFullYear()} Subhashis Suara
+      </footer>
+
       {/* Full-window drag overlay when documents are already queued */}
       {isDraggingGlobal && queue.length > 0 && (
         <div className="fixed inset-0 z-50 bg-slate-900/25 dark:bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-6 pointer-events-none">
