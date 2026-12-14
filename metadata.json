@@ -1,0 +1,6 @@
+{
+  "name": "ScanPress",
+  "description": "A web app that converts and rasterizes digital PDFs into realistic printed-and-scanned, non-copyable PDFs with customizable DPI and quality.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
