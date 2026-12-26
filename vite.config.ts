@@ -27,7 +27,7 @@ export default defineConfig(() => {
           name: 'ScanPress — Digital to Scanned PDF Converter',
           short_name: 'ScanPress',
           description:
-            'Convert digital PDFs into flattened, realistic printed-and-scanned PDFs locally on your device.',
+            'A web application that converts one or multiple digital PDFs into flattened, non-copyable PDFs with a realistic printed-and-scanned appearance—entirely locally in the browser.',
           theme_color: '#1D4ED8',
           background_color: '#F5F7FA',
           display: 'standalone',

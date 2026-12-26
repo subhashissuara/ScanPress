@@ -12,19 +12,21 @@ import {
   ConversionResult,
   convertPdfToScannedPdf,
   createZipBundle,
+  getDefaultZipBaseName,
   loadPdfFromBytes,
-  loadPdfFromFile,
   PagePreviewResult,
   renderPagePreview,
+  sanitizeFileBaseName,
   triggerPdfDownload,
 } from './lib/pdfPipeline';
 import { generateSampleInvoicePdf } from './lib/samplePdf';
 import {
-  convertWordDocxToPdf,
-  isLegacyWordDocFile,
-  isPdfFile,
-  isWordDocxFile,
-} from './lib/wordToPdf';
+  convertAnyFileToPdfBytes,
+  detectSourceFormat,
+  getFormatLabel,
+  stripFileExtension,
+  SUPPORTED_FILE_ACCEPT,
+} from './lib/documentConverters';
 
 function createItemId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -45,6 +47,7 @@ export default function App() {
 
   const [queue, setQueue] = useState<QueuedPdfItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [zipArchiveName, setZipArchiveName] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [dpi, setDpi] = useState<number>(150);
   const [quality, setQuality] = useState<number>(72);
@@ -116,18 +119,13 @@ export default function App() {
       const files = Array.from(fileList);
       if (files.length === 0) return;
 
-      const supportedFiles = files.filter((f) => isPdfFile(f) || isWordDocxFile(f));
-      const legacyDocCount = files.filter((f) => isLegacyWordDocFile(f)).length;
-      const skippedOther = files.length - supportedFiles.length - legacyDocCount;
+      const supportedFiles = files.filter((f) => detectSourceFormat(f) !== null);
+      const skippedUnsupported = files.length - supportedFiles.length;
 
       if (supportedFiles.length === 0) {
-        if (legacyDocCount > 0) {
-          setErrorMessage(
-            'Legacy .doc files are not supported directly. Please save as .docx in Word and upload again.'
-          );
-        } else {
-          setErrorMessage('Please select valid PDF (.pdf) or Word (.docx) files.');
-        }
+        setErrorMessage(
+          'Unsupported file type. Supported formats: PDF, Word (.doc/.docx), RTF, ODT, PowerPoint (.pptx), Excel/CSV, Images, HTML, Markdown, and Text.'
+        );
         return;
       }
 
@@ -139,28 +137,26 @@ export default function App() {
       const failedNames: string[] = [];
 
       for (const file of supportedFiles) {
+        const format = detectSourceFormat(file)!;
         try {
-          if (isWordDocxFile(file)) {
-            setLoadingStatus(`Converting ${file.name} to PDF...`);
-            const wordPdf = await convertWordDocxToPdf(file);
-            const pdf = await loadPdfFromBytes(wordPdf.pdfBytes, wordPdf.pdfFileName, {
-              sourceFormat: 'word',
-              originalBytes: wordPdf.originalBytes,
-            });
-            loadedItems.push({
-              id: createItemId(),
-              pdf,
-              status: 'ready',
-            });
-          } else {
+          if (format === 'pdf') {
             setLoadingStatus(`Reading ${file.name}...`);
-            const pdf = await loadPdfFromFile(file);
-            loadedItems.push({
-              id: createItemId(),
-              pdf,
-              status: 'ready',
-            });
+          } else {
+            setLoadingStatus(`Converting ${getFormatLabel(format)} (${file.name}) to PDF...`);
           }
+
+          const converted = await convertAnyFileToPdfBytes(file);
+          const pdfFileName = `${converted.baseName}.pdf`;
+          const pdf = await loadPdfFromBytes(converted.pdfBytes, pdfFileName, {
+            sourceFormat: converted.sourceFormat,
+            originalBytes: converted.originalBytes,
+          });
+          loadedItems.push({
+            id: createItemId(),
+            pdf,
+            outputName: converted.baseName,
+            status: 'ready',
+          });
         } catch {
           failedNames.push(file.name);
         }
@@ -173,19 +169,14 @@ export default function App() {
       }
 
       const notices: string[] = [];
-      if (legacyDocCount > 0) {
+      if (skippedUnsupported > 0) {
         notices.push(
-          `Skipped ${legacyDocCount} legacy .doc ${legacyDocCount === 1 ? 'file' : 'files'} (please save as .docx).`
-        );
-      }
-      if (skippedOther > 0) {
-        notices.push(
-          `Skipped ${skippedOther} unsupported ${skippedOther === 1 ? 'file' : 'files'}.`
+          `Skipped ${skippedUnsupported} unsupported ${skippedUnsupported === 1 ? 'file' : 'files'}.`
         );
       }
       if (failedNames.length > 0) {
         notices.push(
-          `Could not open ${failedNames.length === 1 ? failedNames[0] : `${failedNames.length} files`} (encrypted or corrupted).`
+          `Could not open ${failedNames.length === 1 ? failedNames[0] : `${failedNames.length} files`} (encrypted, unsupported layout, or corrupted).`
         );
       }
       if (notices.length > 0) {
@@ -208,6 +199,7 @@ export default function App() {
       const newItem: QueuedPdfItem = {
         id: createItemId(),
         pdf,
+        outputName: stripFileExtension(fileName),
         status: 'ready',
       };
       setQueue((prev) => [...prev, newItem]);
@@ -224,6 +216,39 @@ export default function App() {
   const handleSelectItem = useCallback((id: string) => {
     setSelectedId(id);
     setCurrentPage(1);
+  }, []);
+
+  const handleRenameItem = useCallback((id: string, newBaseName: string) => {
+    setQueue((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const cleanPdfName = `${sanitizeFileBaseName(
+          newBaseName,
+          stripFileExtension(item.pdf.fileName)
+        )}.pdf`;
+        return {
+          ...item,
+          outputName: newBaseName,
+          result: item.result ? { ...item.result, fileName: cleanPdfName } : undefined,
+        };
+      })
+    );
+    // Keep single-file download-again link synced with renamed filename
+    setLastExport((prev) => {
+      if (!prev) return null;
+      if (prev.kind === 'single' && queueRef.current.length === 1 && queueRef.current[0].id === id) {
+        const cleanPdfName = `${sanitizeFileBaseName(
+          newBaseName,
+          stripFileExtension(queueRef.current[0].pdf.fileName)
+        )}.pdf`;
+        return { ...prev, fileName: cleanPdfName };
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleRenameZip = useCallback((nextName: string) => {
+    setZipArchiveName(nextName);
   }, []);
 
   const handleRemoveItem = useCallback(
@@ -243,6 +268,7 @@ export default function App() {
         if (next.length === 0) {
           revokePreviewUrls();
           setPreview(null);
+          setZipArchiveName('');
         }
         return next;
       });
@@ -261,6 +287,7 @@ export default function App() {
       return [];
     });
     setSelectedId(null);
+    setZipArchiveName('');
     setCurrentPage(1);
     revokePreviewUrls();
     setPreview(null);
@@ -413,7 +440,8 @@ export default function App() {
                 )
               );
             },
-            controller.signal
+            controller.signal,
+            item.outputName
           );
 
           managedObjectUrlsRef.current.add(result.url);
@@ -485,7 +513,8 @@ export default function App() {
           overallPercent: 98,
         });
 
-        const zipRecord = await createZipBundle(completedResults, dpi, quality);
+        const resolvedZipBase = zipArchiveName.trim() || getDefaultZipBaseName(completedResults.length);
+        const zipRecord = await createZipBundle(completedResults, dpi, quality, resolvedZipBase);
         managedObjectUrlsRef.current.add(zipRecord.url);
         setLastExport(zipRecord);
         setSessionHistory((prev) => [zipRecord, ...prev].slice(0, 6));
@@ -513,7 +542,7 @@ export default function App() {
       setIsConverting(false);
       setProgress(null);
     }
-  }, [queue, isConverting, dpi, quality]);
+  }, [queue, isConverting, dpi, quality, zipArchiveName]);
 
   const handleCancelConvert = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -585,11 +614,11 @@ export default function App() {
       onDrop={handleDrop}
       className="min-h-screen lg:h-screen flex flex-col bg-[#F5F7FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-x-hidden"
     >
-      {/* Hidden multi-file PDF & Word (.docx) picker */}
+      {/* Hidden multi-file picker supporting PDF, Word (.doc/.docx), RTF, ODT, PPTX, Excel/CSV, Images, HTML, Markdown & Text */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
+        accept={SUPPORTED_FILE_ACCEPT}
         multiple
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
@@ -656,16 +685,20 @@ export default function App() {
             </span>
           </div>
 
-          {activePdf && (
+          {selectedItem && (
             <>
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 select-none">
                 /
               </span>
               <span
-                title={activePdf.fileName}
+                title={`${sanitizeFileBaseName(selectedItem.outputName, stripFileExtension(selectedItem.pdf.fileName))}.pdf`}
                 className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate max-w-[140px] sm:max-w-[300px] md:max-w-[420px]"
               >
-                {activePdf.fileName}
+                {sanitizeFileBaseName(
+                  selectedItem.outputName,
+                  stripFileExtension(selectedItem.pdf.fileName)
+                )}
+                .pdf
               </span>
               {queue.length > 1 && (
                 <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap shrink-0">
@@ -720,6 +753,7 @@ export default function App() {
             isConverting={isConverting}
             onSelect={handleSelectItem}
             onAddFiles={triggerFilePicker}
+            onRenameItem={handleRenameItem}
             onRemoveItem={handleRemoveItem}
             onClearAll={handleClearAll}
           />
@@ -746,6 +780,14 @@ export default function App() {
           fileCount={queue.length}
           totalPages={totalPages}
           totalOriginalBytes={totalOriginalBytes}
+          selectedOutputName={selectedItem ? selectedItem.outputName : null}
+          onSelectedOutputNameChange={(nextName) => {
+            if (selectedItem) {
+              handleRenameItem(selectedItem.id, nextName);
+            }
+          }}
+          zipArchiveName={zipArchiveName}
+          onZipArchiveNameChange={handleRenameZip}
           preview={preview}
           dpi={dpi}
           quality={quality}
@@ -771,10 +813,10 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-slate-900/25 dark:bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-6 pointer-events-none">
           <div className="rounded-xl bg-white dark:bg-slate-900 border-2 border-dashed border-blue-600 dark:border-blue-400 px-10 py-8 shadow-xl text-center">
             <p className="text-base font-semibold text-slate-900 dark:text-slate-50">
-              Drop PDF or Word files to add to queue
+              Drop files to add to queue
             </p>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Word (.docx) files are converted to PDF automatically before scanning
+              PDF, Word (.doc/.docx), RTF, ODT, PowerPoint (.pptx), Excel/CSV, Images, HTML, Markdown &amp; Text
             </p>
           </div>
         </div>

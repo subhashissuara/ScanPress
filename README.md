@@ -4,10 +4,11 @@ A web application that converts one or multiple digital PDFs into flattened, non
 
 ## Features
 
-- **100% Client-Side Processing**: PDFs never leave your device. Pages are rasterized via `pdfjs-dist`, processed into realistic printed-and-scanned images, and rebuilt into fresh image-only PDFs via `pdf-lib`.
-- **Single & Multi-PDF Batch Conversion**: Add one or many PDFs via drag-and-drop or file picker. Single files download directly as `.pdf`; multi-file batches export as a single `.zip` archive alongside individual file downloads.
+- **100% Client-Side Processing**: Files never leave your device. Non-PDF documents are converted to PDF locally, rasterized via `pdfjs-dist`, processed into crisp neutral-white printed-and-scanned images, and rebuilt into fresh image-only PDFs via `pdf-lib`.
+- **Broad Format Support**: Accepts **PDF**, **Word (`.doc`, `.docx`, `.docm`)**, **RTF**, **OpenDocument (`.odt`)**, **PowerPoint (`.pptx`)**, **Spreadsheets (`.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv`)**, **Images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.svg`, `.avif`)**, **HTML**, **Markdown**, and **Plain Text (`.txt`, `.log`, `.json`, `.xml`)**.
+- **Single & Multi-File Batch Conversion with Custom Naming**: Add one or many files via drag-and-drop or file picker. Output files keep their original base name by default (no `_scanned` suffix), and you can rename any individual PDF or the batch `.zip` archive before downloading.
 - **Focused Controls**: Adjust only **Resolution (DPI)** and **Image Quality** for compact, email-ready scanned PDFs with live Scanned / Split Compare preview and real measured output size estimates.
-- **Installable Desktop App**: Includes a Web App Manifest so it can be installed as a standalone desktop window on macOS, Windows, and Linux.
+- **Installable Desktop App**: Includes a Web App Manifest and service worker so it can be installed as a standalone offline desktop window on macOS, Windows, and Linux.
 
 ## Deploying to GitHub Pages
 

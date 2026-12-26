@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument } from 'pdf-lib';
+import { SourceFormat, stripFileExtension } from './documentConverters';
 import { applyPrintedScanEffect, canvasToJpegBytes } from './scanEffects';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -15,7 +16,7 @@ export interface LoadedPdf {
   firstPageWidthPt: number;
   firstPageHeightPt: number;
   paperLabel: string;
-  sourceFormat: 'pdf' | 'word';
+  sourceFormat: SourceFormat;
 }
 
 export interface PagePreviewResult {
@@ -58,9 +59,30 @@ export function formatBytes(bytes: number): string {
   return `${mb.toFixed(2)} MB`;
 }
 
-export function getScannedFilename(originalName: string): string {
-  const base = originalName.replace(/\.(pdf|docx)$/i, '').trim() || 'document';
-  return `${base}_scanned.pdf`;
+export function sanitizeFileBaseName(raw: string, fallback = 'document'): string {
+  // Strip accidental trailing .pdf or .zip extensions before sanitizing
+  const withoutExt = raw.trim().replace(/\.(pdf|zip)$/i, '');
+  const cleaned = withoutExt
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[. ]+$/, '')
+    .trim();
+  return cleaned || fallback;
+}
+
+export function getOutputPdfFilename(originalOrCustomName: string, fallback = 'document'): string {
+  const base = sanitizeFileBaseName(stripFileExtension(originalOrCustomName.endsWith('.pdf') ? originalOrCustomName : `${originalOrCustomName}.pdf`), fallback);
+  return `${base}.pdf`;
+}
+
+export function getDefaultZipBaseName(fileCount: number): string {
+  const stamp = new Date().toISOString().slice(0, 10);
+  return `ScanPress_${fileCount}_PDFs_${stamp}`;
+}
+
+export function getOutputZipFilename(customBaseName: string, fileCount: number): string {
+  const fallback = getDefaultZipBaseName(fileCount);
+  return `${sanitizeFileBaseName(customBaseName, fallback)}.zip`;
 }
 
 export function describePaperSize(widthPt: number, heightPt: number): string {
@@ -92,7 +114,7 @@ export function describePaperSize(widthPt: number, heightPt: number): string {
 export async function loadPdfFromBytes(
   bytes: Uint8Array,
   fileName: string,
-  options?: { sourceFormat?: 'pdf' | 'word'; originalBytes?: number }
+  options?: { sourceFormat?: SourceFormat; originalBytes?: number }
 ): Promise<LoadedPdf> {
   // Pass a copy because pdf.js may transfer the buffer to its worker
   const copy = new Uint8Array(bytes.byteLength);
@@ -225,7 +247,8 @@ export async function convertPdfToScannedPdf(
   dpi: number,
   quality: number,
   onProgress: (progress: ConversionProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  outputBaseName?: string
 ): Promise<ConversionResult> {
   const startedAt = performance.now();
   const totalPages = loadedPdf.pageCount;
@@ -313,10 +336,14 @@ export async function convertPdfToScannedPdf(
     percent: 100,
   });
 
+  const resolvedFileName = outputBaseName
+    ? `${sanitizeFileBaseName(outputBaseName, stripFileExtension(loadedPdf.fileName))}.pdf`
+    : getOutputPdfFilename(loadedPdf.fileName);
+
   return {
     blob,
     url,
-    fileName: getScannedFilename(loadedPdf.fileName),
+    fileName: resolvedFileName,
     outputBytes: blob.size,
     originalBytes: loadedPdf.originalBytes,
     pageCount: totalPages,
@@ -357,7 +384,8 @@ export interface BatchExportResult {
 export async function createZipBundle(
   results: ConversionResult[],
   dpi: number,
-  quality: number
+  quality: number,
+  archiveBaseName?: string
 ): Promise<BatchExportResult> {
   const zip = new JSZip();
   const usedNames = new Map<string, number>();
@@ -387,12 +415,12 @@ export async function createZipBundle(
   });
 
   const url = URL.createObjectURL(zipBlob);
-  const stamp = new Date().toISOString().slice(0, 10);
+  const fileName = getOutputZipFilename(archiveBaseName || '', results.length);
 
   return {
     kind: 'zip',
     url,
-    fileName: `ScanPress_${results.length}_PDFs_${stamp}.zip`,
+    fileName,
     totalOutputBytes: zipBlob.size,
     totalOriginalBytes,
     fileCount: results.length,

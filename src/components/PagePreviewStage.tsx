@@ -9,6 +9,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { getFormatLabel } from '../lib/documentConverters';
 import { formatBytes, LoadedPdf, PagePreviewResult } from '../lib/pdfPipeline';
 
 export type PreviewMode = 'scanned' | 'compare' | 'original';
@@ -111,7 +112,7 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
           <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-50 text-balance">
             {isLoadingFile
               ? loadingStatus || 'Reading files...'
-              : 'Drop PDF or Word (.docx) files to flatten and scan'}
+              : 'Drop documents or images to flatten and scan'}
           </h1>
 
           <p className="mt-3 mx-auto max-w-lg text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">
@@ -137,7 +138,7 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
               className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg bg-blue-700 dark:bg-blue-600 text-white text-sm font-medium hover:bg-blue-800 dark:hover:bg-blue-500 active:scale-[0.99] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileUp className="h-4 w-4" />
-              Choose PDF or Word Files
+              Choose Files
             </button>
 
             <button
@@ -151,12 +152,13 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
             </button>
           </div>
 
-          <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-            <span>Supports PDF and Word (.docx)</span>
-            <span aria-hidden="true">·</span>
-            <span>Text layers removed</span>
-            <span aria-hidden="true">·</span>
-            <span>Press Ctrl+O / ⌘O to open</span>
+          <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <p>
+              PDF · Word (.doc, .docx) · RTF · ODT · PowerPoint (.pptx) · Excel &amp; CSV · Images · HTML · Markdown · Text
+            </p>
+            <p className="text-slate-400 dark:text-slate-500">
+              Non-PDF files convert to PDF locally before scanning · Press Ctrl+O / ⌘O to open
+            </p>
           </div>
         </div>
       </section>
@@ -212,9 +214,9 @@ export const PagePreviewStage: React.FC<PagePreviewStageProps> = ({
 
         {/* Quiet Unboxed Document Metadata */}
         <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-          {loadedPdf.sourceFormat === 'word' && (
+          {loadedPdf.sourceFormat !== 'pdf' && (
             <>
-              <span>Word → PDF</span>
+              <span>{getFormatLabel(loadedPdf.sourceFormat)} → PDF</span>
               <span aria-hidden="true">·</span>
             </>
           )}

@@ -4,6 +4,7 @@ import {
   BatchExportResult,
   BatchProgress,
   formatBytes,
+  getDefaultZipBaseName,
   PagePreviewResult,
   triggerPdfDownload,
 } from '../lib/pdfPipeline';
@@ -12,6 +13,10 @@ interface ConversionSidebarProps {
   fileCount: number;
   totalPages: number;
   totalOriginalBytes: number;
+  selectedOutputName: string | null;
+  onSelectedOutputNameChange: (name: string) => void;
+  zipArchiveName: string;
+  onZipArchiveNameChange: (name: string) => void;
   preview: PagePreviewResult | null;
   dpi: number;
   quality: number;
@@ -51,6 +56,10 @@ export const ConversionSidebar: React.FC<ConversionSidebarProps> = ({
   fileCount,
   totalPages,
   totalOriginalBytes,
+  selectedOutputName,
+  onSelectedOutputNameChange,
+  zipArchiveName,
+  onZipArchiveNameChange,
   preview,
   dpi,
   quality,
@@ -67,7 +76,6 @@ export const ConversionSidebar: React.FC<ConversionSidebarProps> = ({
   const canConvert = fileCount > 0 && !isConverting;
   const isBatch = fileCount > 1;
 
-  // Measured size estimate across all queued pages based on actual JPEG size of current preview page
   const estimatedTotalBytes =
     preview && totalPages > 0
       ? Math.round(preview.pageJpegBytes * totalPages * 1.015 + fileCount * 2800)
@@ -205,7 +213,68 @@ export const ConversionSidebar: React.FC<ConversionSidebarProps> = ({
           </p>
         </div>
 
-        {/* Section 3: Output Summary */}
+        {/* Section 3: Output Filename(s) */}
+        {fileCount > 0 && (
+          <div className="p-6 space-y-3.5">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {isBatch ? 'Output Names' : 'Output Name'}
+            </h2>
+
+            {selectedOutputName !== null && (
+              <div>
+                <label
+                  htmlFor="output-file-name"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                >
+                  {isBatch ? 'Selected file name' : 'File name'}
+                </label>
+                <div className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:ring-2 focus-within:ring-blue-600 dark:focus-within:ring-blue-400 focus-within:border-transparent transition-shadow overflow-hidden">
+                  <input
+                    id="output-file-name"
+                    type="text"
+                    value={selectedOutputName}
+                    disabled={isConverting}
+                    onChange={(e) => onSelectedOutputNameChange(e.target.value)}
+                    placeholder="document"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 h-9 px-3 bg-transparent text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
+                  />
+                  <span className="h-9 px-2.5 flex items-center bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-500 dark:text-slate-400 select-none shrink-0">
+                    .pdf
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {isBatch && (
+              <div>
+                <label
+                  htmlFor="output-zip-name"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5"
+                >
+                  ZIP archive name
+                </label>
+                <div className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:ring-2 focus-within:ring-blue-600 dark:focus-within:ring-blue-400 focus-within:border-transparent transition-shadow overflow-hidden">
+                  <input
+                    id="output-zip-name"
+                    type="text"
+                    value={zipArchiveName}
+                    disabled={isConverting}
+                    onChange={(e) => onZipArchiveNameChange(e.target.value)}
+                    placeholder={getDefaultZipBaseName(fileCount)}
+                    spellCheck={false}
+                    className="min-w-0 flex-1 h-9 px-3 bg-transparent text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
+                  />
+                  <span className="h-9 px-2.5 flex items-center bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-500 dark:text-slate-400 select-none shrink-0">
+                    .zip
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Section 4: Output Summary */}
         <div className="p-6">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Output Summary
@@ -257,7 +326,7 @@ export const ConversionSidebar: React.FC<ConversionSidebarProps> = ({
           </dl>
         </div>
 
-        {/* Section 4: Session Exports */}
+        {/* Section 5: Session Exports */}
         {sessionHistory.length > 0 && (
           <div className="p-6">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -339,7 +408,7 @@ export const ConversionSidebar: React.FC<ConversionSidebarProps> = ({
                   <p className="font-medium text-slate-900 dark:text-slate-100">
                     {lastExport.kind === 'zip'
                       ? `${lastExport.fileCount} scanned PDFs saved as ZIP (${formatBytes(lastExport.totalOutputBytes)})`
-                      : `Scanned PDF downloaded (${formatBytes(lastExport.totalOutputBytes)})`}
+                      : `Saved ${lastExport.fileName} (${formatBytes(lastExport.totalOutputBytes)})`}
                   </p>
                   <p className="mt-0.5 text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     {lastExport.totalPages} {lastExport.totalPages === 1 ? 'page' : 'pages'} ·{' '}
@@ -356,7 +425,7 @@ export const ConversionSidebar: React.FC<ConversionSidebarProps> = ({
               className="w-full inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-blue-700 dark:bg-blue-600 text-white text-sm font-medium hover:bg-blue-800 dark:hover:bg-blue-500 active:scale-[0.99] transition-all duration-150 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 whitespace-nowrap cursor-pointer"
             >
               {isBatch ? <Archive className="h-4 w-4" /> : <FileDown className="h-4 w-4" />}
-              {isBatch ? `Convert All ${fileCount} PDFs (ZIP)` : 'Convert & Download PDF'}
+              {isBatch ? `Convert All ${fileCount} Files (ZIP)` : 'Convert & Download PDF'}
             </button>
 
             {lastExport && fileCount > 0 && (
